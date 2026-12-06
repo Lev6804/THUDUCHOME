@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lịch làm việc &amp; việc nhà</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --line:#e3e6ea; --text:#1f2937; --muted:#6b7280; --accent:#2563eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 16px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; }
+  header h1 { font-size:18px; margin:0; }
+  main { max-width:1000px; margin:0 auto; padding:14px; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px; }
+  button, select, input[type=text] { font:inherit; }
+  .tabs button { border:1px solid var(--line); background:var(--card); padding:8px 14px; border-radius:999px; cursor:pointer; }
+  .tabs button.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; min-width:640px; }
+  th, td { border:1px solid var(--line); padding:6px; text-align:center; vertical-align:middle; }
+  thead th { background:#f3f4f6; font-weight:600; }
+  th.left { text-align:left; min-width:180px; background:#fafafa; }
+  tbody th { background:#fafafa; white-space:nowrap; }
+  th.today { background:#dbeafe; }
+  tr.me th, tr.me td { background:#fffbeb; }
+  small, .muted { color:var(--muted); }
+  .weekbar, .bar { display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+  .weekbar b { min-width:150px; text-align:center; }
+  .weekbar button, .bar button, .btn { border:1px solid var(--line); background:var(--card); padding:6px 12px; border-radius:8px; cursor:pointer; }
+  .btn.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .btn.danger { color:#b91c1c; }
+  select.sh { width:100%; min-width:84px; padding:6px 4px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  .s-0 { background:#fef9c3 !important; } .s-1 { background:#ffedd5 !important; }
+  .s-2 { background:#ede9fe !important; } .s-3 { background:#dcfce7 !important; } .s-4 { background:#e5e7eb !important; }
+  .cell { cursor:pointer; min-width:90px; }
+  .cell:hover { background:#f9fafb; }
+  .chip { display:inline-block; padding:2px 8px; border-radius:999px; margin:1px; font-size:13px; }
+  .plus { color:#c0c4cc; }
+  .day { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; background:#fff; }
+  .day.today { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+  .day ul { margin:6px 0 0; padding-left:20px; }
+  .badge { display:inline-block; padding:1px 10px; border-radius:999px; font-size:13px; margin-left:6px; background:#f3f4f6; }
+  .list { list-style:none; padding:0; margin:0 0 12px; }
+  .list li { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); }
+  form.add { display:flex; gap:8px; margin-bottom:18px; }
+  form.add input { flex:1; padding:8px; border:1px solid var(--line); border-radius:8px; }
+  dialog { border:none; border-radius:12px; padding:18px; min-width:260px; box-shadow:0 10px 40px rgba(0,0,0,.25); }
+  dialog::backdrop { background:rgba(0,0,0,.35); }
+  dialog h3 { margin:0 0 10px; }
+  .ck { display:block; padding:6px 0; }
+  .row { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
+  #toast { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); background:#111827; color:#fff; padding:8px 16px; border-radius:8px; display:none; z-index:10; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lịch làm việc &amp; việc nhà</h1>
+  <label>Tôi là: <select id="me"></select></label>
+</header>
+<main>
+  <div class="tabs" id="tabs"></div>
+  <div id="view" class="card">Đang tải…</div>
+</main>
+<dialog id="dlg"></dialog>
+<div id="toast"></div>
+
+<script>
+const DAYS = ["Thứ Hai","Thứ Ba","Thứ Tư","Thứ Năm","Thứ Sáu","Thứ Bảy","Chủ Nhật"];
+const SHIFTS = ["Sáng","Chiều","Tối","Cả ngày","Bận"];
+const COLORS = ["#dbeafe","#fce7f3","#dcfce7","#ffedd5","#ede9fe","#fef9c3","#cffafe","#fee2e2"];
+const TABS = [["reg","Đăng ký theo ngày"],["chores","Phân công việc nhà"],["mine","Lịch của tôi"],["settings","Cài đặt"]];
+
+let S = null, tab = "reg", me = localStorage.getItem("me") || "";
+let weekStart = monday(new Date());
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function monday(d){ const x=new Date(d.getFullYear(),d.getMonth(),d.getDate()); x.setDate(x.getDate()-((x.getDay()+6)%7)); return x; }
+function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x; }
+function ymd(d){ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+function dm(d){ return d.getDate()+"/"+(d.getMonth()+1); }
+const color = (m) => COLORS[Math.max(0,S.members.indexOf(m)) % COLORS.length];
+const choresOf = (cid,d) => ((S.assign[cid]||{})[d]) || [];
+
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.style.display="block"; clearTimeout(toast.t); toast.t=setTimeout(()=>t.style.display="none",3000); }
+
+async function call(method, body){
+  const headers = {"content-type":"application/json"};
+  const pin = localStorage.getItem("pin"); if (pin) headers["x-pin"] = pin;
+  const r = await fetch("/api/state", {method, headers, body: body?JSON.stringify(body):undefined, cache:"no-store"});
+  const json = await r.json().catch(()=>({}));
+  return {status:r.status, json};
+}
+async function load(){
+  try {
+    const {status,json} = await call("GET");
+    if (status===200){ S=json.state; render(); } else toast(json.error||"Không tải được dữ liệu");
+  } catch { toast("Mất kết nối"); }
+}
+async function send(op){
+  try {
+    let res = await call("POST",{op});
+    if (res.status===401){
+      const p = prompt("Nhập mã PIN để chỉnh sửa:");
+      if (!p) { await load(); return; }
+      localStorage.setItem("pin",p);
+      res = await call("POST",{op});
+      if (res.status===401){ localStorage.removeItem("pin"); toast("Sai mã PIN"); await load(); return; }
+    }
+    if (res.status===200){ S=res.json.state; render(); }
+    else { toast(res.json.error||"Có lỗi xảy ra"); await load(); }
+  } catch { toast("Mất kết nối"); await load(); }
+}
+
+function render(){
+  if (!S) return;
+  if (me && !S.members.includes(me)) me = "";
+  $("#me").innerHTML = '<option value="">-- chọn --</option>' + S.members.map(m=>`<option ${m===me?"selected":""}>${esc(m)}</option>`).join("");
+  $("#tabs").innerHTML = TABS.map(([k,l])=>`<button data-tab="${k}" class="${k===tab?"on":""}">${l}</button>`).join("");
+  $("#view").innerHTML = ({reg:viewReg, chores:viewChores, mine:viewMine, settings:viewSettings})[tab]();
+}
+
+function weekBar(){
+  return `<div class="weekbar"><button data-act="prev">◀</button><b>${dm(weekStart)} – ${dm(addDays(weekStart,6))}</b><button data-act="next">▶</button><button data-act="today">Tuần này</button></div>`;
+}
+
+function viewReg(){
+  const days = [...Array(7)].map((_,i)=>addDays(weekStart,i));
+  const today = ymd(new Date());
+  let h = weekBar() + '<div class="scroll"><table><thead><tr><th>Thành viên</th>' +
+    days.map((d,i)=>`<th class="${ymd(d)===today?"today":""}">${DAYS[i]}<br><small>${dm(d)}</small></th>`).join("") + "</tr></thead><tbody>";
+  for (const m of S.members){
+    h += `<tr class="${m===me?"me":""}"><th>${esc(m)}</th>`;
+    for (const d of days){
+      const k = ymd(d), v = (S.reg[k]||{})[m] || "";
+      h += `<td><select class="sh s-${SHIFTS.indexOf(v)}" data-m="${esc(m)}" data-d="${k}"><option value=""></option>` +
+        SHIFTS.map(s=>`<option ${s===v?"selected":""}>${s}</option>`).join("") + "</select></td>";
+    }
+    h += "</tr>";
+  }
+  h += "</tbody></table></div>";
+  return h + '<p class="muted">Chọn ca (Sáng / Chiều / Tối / Cả ngày) hoặc "Bận" cho từng ngày. Ô trống nghĩa là chưa đăng ký.</p>';
+}
+
+function viewChores(){
+  const todayIdx = (new Date().getDay()+6)%7;
+  let h = '<div class="bar"><button data-act="rotate">Chia luân phiên tự động</button><span class="muted">Bấm vào ô để chọn người làm.</span></div>' +
+    '<div class="scroll"><table><thead><tr><th class="left">Việc nhà</th>' +
+    DAYS.map((d,i)=>`<th class="${i===todayIdx?"today":""}">${d}</th>`).join("") + "</tr></thead><tbody>";
+  const cnt = Object.fromEntries(S.members.map(m=>[m,0]));
+  for (const c of S.chores){
+    h += `<tr><th class="left">${esc(c.name)}</th>`;
+    for (let d=0; d<7; d++){
+      const ms = choresOf(c.id,d);
+      ms.forEach(m=>{ if (m in cnt) cnt[m]++; });
+      h += `<td class="cell" data-act="edit" data-c="${c.id}" data-d="${d}">` +
+        (ms.map(m=>`<span class="chip" style="background:${color(m)}">${esc(m)}</span>`).join("") || '<span class="plus">+</span>') + "</td>";
+    }
+    h += "</tr>";
+  }
+  h += "</tbody></table></div>";
+  return h + '<p class="muted">Số lượt mỗi tuần: ' + S.members.map(m=>`<b>${esc(m)}</b> ${cnt[m]}`).join(" · ") + "</p>";
+}
+
+function viewMine(){
+  if (!me) return '<p>Chọn tên của bạn ở ô <b>"Tôi là"</b> phía trên để xem lịch riêng.</p>';
+  const today = ymd(new Date());
+  let h = weekBar();
+  for (let i=0; i<7; i++){
+    const d = addDays(weekStart,i), k = ymd(d);
+    const shift = (S.reg[k]||{})[me];
+    const list = S.chores.filter(c=>choresOf(c.id,i).includes(me));
+    h += `<div class="day ${k===today?"today":""}"><b>${DAYS[i]}</b> <small>${dm(d)}</small>` +
+      `<span class="badge s-${shift?SHIFTS.indexOf(shift):-1}">${shift?esc(shift):"Chưa đăng ký"}</span>` +
+      (list.length ? "<ul>"+list.map(c=>`<li>${esc(c.name)}</li>`).join("")+"</ul>" : '<div class="muted">Không có việc nhà</div>') + "</div>";
+  }
+  return h;
+}
+
+function viewSettings(){
+  return '<h3>Thành viên</h3><ul class="list">' +
+    S.members.map(m=>`<li><span class="chip" style="background:${color(m)}">${esc(m)}</span><button class="btn danger" data-act="delm" data-n="${esc(m)}">Xoá</button></li>`).join("") +
+    '</ul><form class="add" data-form="member"><input type="text" placeholder="Tên thành viên mới" maxlength="80"><button class="btn primary">Thêm</button></form>' +
+    '<h3>Việc nhà</h3><ul class="list">' +
+    S.chores.map(c=>`<li><span>${esc(c.name)}</span><button class="btn danger" data-act="delc" data-c="${c.id}">Xoá</button></li>`).join("") +
+    '</ul><form class="add" data-form="chore"><input type="text" placeholder="Tên việc mới" maxlength="80"><button class="btn primary">Thêm</button></form>';
+}
+
+function openEdit(cid, d){
+  const c = S.chores.find(x=>x.id===cid), cur = choresOf(cid,d), dlg = $("#dlg");
+  dlg.innerHTML = `<form method="dialog"><h3>${esc(c.name)}<br><small>${DAYS[d]}</small></h3>` +
+    S.members.map(m=>`<label class="ck"><input type="checkbox" value="${esc(m)}" ${cur.includes(m)?"checked":""}> ${esc(m)}</label>`).join("") +
+    '<div class="row"><button class="btn" value="cancel">Huỷ</button><button class="btn primary" value="ok">Lưu</button></div></form>';
+  dlg.returnValue = "";
+  dlg.onclose = () => {
+    if (dlg.returnValue === "ok"){
+      const ms = [...dlg.querySelectorAll("input:checked")].map(i=>i.value);
+      send({type:"setAssign", choreId:cid, day:d, members:ms});
+    }
+  };
+  dlg.showModal();
+}
+
+document.addEventListener("change", (e)=>{
+  const t = e.target;
+  if (t.matches("select[data-m]")) send({type:"setReg", member:t.dataset.m, date:t.dataset.d, shift:t.value||null});
+  else if (t.id==="me"){ me=t.value; localStorage.setItem("me",me); render(); }
+});
+
+document.addEventListener("click", (e)=>{
+  const tb = e.target.closest("[data-tab]");
+  if (tb){ tab = tb.dataset.tab; render(); return; }
+  const el = e.target.closest("[data-act]");
+  if (!el || !S) return;
+  const a = el.dataset.act;
+  if (a==="prev"){ weekStart = addDays(weekStart,-7); render(); }
+  else if (a==="next"){ weekStart = addDays(weekStart,7); render(); }
+  else if (a==="today"){ weekStart = monday(new Date()); render(); }
+  else if (a==="edit") openEdit(el.dataset.c, Number(el.dataset.d));
+  else if (a==="rotate"){
+    if (!S.members.length) return toast("Chưa có thành viên");
+    if (!confirm("Chia lại toàn bộ phân công theo vòng luân phiên? Phân công hiện tại sẽ bị ghi đè.")) return;
+    const assign = {};
+    S.chores.forEach((c,i)=>{ assign[c.id]={}; for (let d=0; d<7; d++) assign[c.id][d]=[S.members[(i+d)%S.members.length]]; });
+    send({type:"setAssignAll", assign});
+  }
+  else if (a==="delm"){ if (confirm("Xoá "+el.dataset.n+"? Đăng ký và phân công của người này cũng bị xoá.")) send({type:"removeMember", name:el.dataset.n}); }
+  else if (a==="delc"){ if (confirm("Xoá việc nhà này?")) send({type:"removeChore", choreId:el.dataset.c}); }
+});
+
+document.addEventListener("submit", (e)=>{
+  const f = e.target.closest("form[data-form]");
+  if (!f) return;
+  e.preventDefault();
+  const v = f.querySelector("input").value.trim();
+  if (!v) return;
+  send(f.dataset.form==="member" ? {type:"addMember", name:v} : {type:"addChore", name:v});
+});
+
+load();
+setInterval(()=>{ if (document.activeElement?.tagName==="SELECT" || $("#dlg").open) return; load(); }, 30000);
+</script>
+</body>
+</html>

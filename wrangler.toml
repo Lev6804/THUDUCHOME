@@ -1,0 +1,8 @@
+name = "lich-lam-viec"
+compatibility_date = "2024-11-01"
+pages_build_output_dir = "public"
+
+# Sau khi tạo KV namespace (xem README), dán id vào đây hoặc gắn trong Dashboard.
+# [[kv_namespaces]]
+# binding = "SCHEDULE_KV"
+# id = "DAN_ID_KV_VAO_DAY"
