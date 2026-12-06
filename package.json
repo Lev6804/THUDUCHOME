@@ -6,5 +6,8 @@
   "scripts": {
     "test": "node test.mjs",
     "dev": "npx wrangler pages dev public --kv SCHEDULE_KV"
+  },
+  "dependencies": {
+    "redis": "^4.7.0"
   }
 }
